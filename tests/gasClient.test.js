@@ -16,11 +16,11 @@ function response(body, status = 200) {
   };
 }
 
-function createClient(fetchImpl) {
+function createClient(fetchImpl, execUrl) {
   let id = 0;
   const window = {
     GASLY_CONFIG: {
-      EXEC_URL: 'https://script.google.com/macros/s/test-deployment/exec',
+      EXEC_URL: execUrl === undefined ? 'https://script.google.com/macros/s/test-deployment/exec' : execUrl,
       REQUEST_TIMEOUT_MS: 200,
       ALLOW_SESSION_STORAGE: false
     },
@@ -137,4 +137,42 @@ test('HTML login responses are surfaced as actionable invalid-response errors', 
   assert.equal(result.status, 'error');
   assert.equal(result.code, 'INVALID_RESPONSE');
   assert.match(result.message, /autentikasi|JSON/i);
+});
+
+test('a malformed configured GAS URL must not silently activate preview mode', async () => {
+  let calls = 0;
+  const client = createClient(async () => {
+    calls += 1;
+    return response({ status: 'success', code: 'OK', data: {} });
+  }, 'https://example.com/not-a-gas-endpoint');
+
+  assert.equal(client.isSimulationMode(), false);
+  const result = await client.request('transactions.list', {});
+  assert.equal(result.status, 'error');
+  assert.equal(result.code, 'CONFIG_ERROR');
+  assert.equal(calls, 0, 'invalid URL must be rejected before fetch');
+});
+
+test('an empty GAS URL is the only configuration that enables preview mode', async () => {
+  const client = createClient(async () => {
+    throw new Error('network must not be used in preview mode');
+  }, '');
+
+  assert.equal(client.isSimulationMode(), true);
+  const result = await client.request('transactions.list', {});
+  assert.equal(result.status, 'success');
+  assert.ok(Array.isArray(result.data.transactions));
+});
+
+test('read deduplication keeps different payloads separate', async () => {
+  const resolvers = [];
+  const client = createClient(() => new Promise(resolve => resolvers.push(resolve)));
+
+  const first = client.request('transactions.list', { month: '2026-11' });
+  const second = client.request('transactions.list', { month: '2026-10' });
+  assert.notEqual(first, second);
+  assert.equal(resolvers.length, 2);
+  resolvers[0](response({ status: 'success', code: 'OK', data: { transactions: [] } }));
+  resolvers[1](response({ status: 'success', code: 'OK', data: { transactions: [] } }));
+  await Promise.all([first, second]);
 });
