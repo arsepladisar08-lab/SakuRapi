@@ -1,0 +1,15 @@
+{
+  "name": "sakurapi-frontend",
+  "version": "1.0.0",
+  "private": true,
+  "description": "SakuRapi — personal finance workspace using GaslyUI html-tailwind adapter",
+  "scripts": {
+    "dev:css": "npx tailwindcss -i ./src/input.css -o ./dist/styles.css --watch",
+    "build:css": "npx tailwindcss -i ./src/input.css -o ./dist/styles.css --minify",
+    "preview": "npx serve ."
+  },
+  "devDependencies": {
+    "tailwindcss": "3.4.17",
+    "serve": "14.2.4"
+  }
+}
