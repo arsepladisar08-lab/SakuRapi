@@ -179,9 +179,17 @@ test('read deduplication keeps different payloads separate', async () => {
 
 test('inline JavaScript in index.html parses without syntax errors', () => {
   const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
-  const scripts = [...html.matchAll(/<script\\b[^>]*>([\\s\\S]*?)<\\/script>/gi)]
-    .map(match => match[1])
-    .filter(script => script.trim());
+  const scripts = [];
+  let cursor = 0;
+  while ((cursor = html.indexOf('<script', cursor)) !== -1) {
+    const openEnd = html.indexOf('>', cursor);
+    if (openEnd === -1) break;
+    const close = html.indexOf('</script>', openEnd + 1);
+    if (close === -1) break;
+    const script = html.slice(openEnd + 1, close);
+    if (script.trim()) scripts.push(script);
+    cursor = close + '</script>'.length;
+  }
   assert.ok(scripts.length > 0, 'the app should contain its main inline script');
   scripts.forEach((script, index) => {
     new vm.Script(script, { filename: 'index-inline-' + index + '.js' });
