@@ -49,6 +49,66 @@
     if(!response.ok){var httpErr=new Error(res.message||('HTTP '+response.status));httpErr.code=res.code||'HTTP_ERROR';httpErr.httpStatus=response.status;httpErr.envelope=res;throw httpErr}
     return res
   }
+  function wireAction_(action){
+    return ({
+      'transactions.list':'transaction.list',
+      'wallets.list':'wallet.list',
+      'budgets.list':'budget.list',
+      'transactions.create':'transaction.create',
+      'transactions.transfer':'transaction.transfer',
+      'transactions.delete':'transaction.delete'
+    })[action]||action;
+  }
+  function wirePayload_(action,payload){
+    var p=Object.assign({},payload||{});
+    if(action==='transactions.create'){
+      p.transaction_type=p.type==='IN'?'INCOME':p.type==='OUT'?'EXPENSE':p.type;
+      p.wallet_id=p.walletId;
+      p.transaction_date=p.date;
+      p.description=p.note||p.title||'';
+      p.category_id=p.category;
+      delete p.type;delete p.walletId;delete p.date;delete p.note;delete p.title;delete p.category;delete p.dataClassification;
+    }else if(action==='transactions.transfer'){
+      p.wallet_id=p.fromWalletId;
+      p.destination_wallet_id=p.toWalletId;
+      p.description=p.note||'';
+      p.transaction_type='TRANSFER';
+      delete p.fromWalletId;delete p.toWalletId;delete p.note;
+    }else if(action==='transactions.delete'){
+      p.transaction_id=p.id;
+      delete p.id;
+    }else if(action==='auth.verifyPin'){
+      if(p.targetAction==='transactions.delete')p.targetAction='transaction.delete';
+    }
+    return p;
+  }
+  function normalizeTransaction_(t,fallback){
+    var x=t||{},f=fallback||{},type=String(x.transaction_type||'').toUpperCase();
+    return Object.assign({},x,{
+      id:x.transaction_id||x.id||'',
+      title:x.description||x.title||f.title||'',
+      category:x.category||x.category_id||f.category||'Lainnya',
+      amount:Number(x.amount)||0,
+      type:type==='INCOME'?'IN':type==='EXPENSE'?'OUT':(type||x.type||'OUT'),
+      walletId:x.wallet_id||x.walletId||f.walletId||'',
+      date:x.transaction_date||x.date||f.date||'',
+      note:x.description||x.note||f.note||'',
+      status:(x.is_deleted===true||String(x.is_deleted).toUpperCase()==='TRUE')?'ARCHIVED':'ACTIVE',
+      updated_at:x.updated_at||'',
+      file_id:x.attachment_file_id||x.file_id||null,
+      file_url:x.attachment_file_id?'https://drive.google.com/file/d/'+x.attachment_file_id+'/view':(x.file_url||null)
+    });
+  }
+  function adaptResponse_(action,result,payload){
+    if(!result||result.status!=='success'||!result.data)return result;
+    var d=result.data;
+    if(action==='transactions.list'&&Array.isArray(d.transactions))d.transactions=d.transactions.map(function(t){return normalizeTransaction_(t)});
+    if(action==='wallets.list'&&Array.isArray(d.wallets))d.wallets=d.wallets.map(function(w){return Object.assign({},w,{id:w.wallet_id||w.id,balance:Number(w.current_balance!==undefined?w.current_balance:w.balance)||0,limit:Number(w.limit)||0,type:w.description||w.currency||'Kantong'})});
+    if(action==='budgets.list'&&Array.isArray(d.budgets))d.budgets=d.budgets.map(function(b){return Object.assign({},b,{category:b.category||b.category_id||'Lainnya',limit:Number(b.limit_amount!==undefined?b.limit_amount:b.limit)||0})});
+    if((action==='transactions.create'||action==='transactions.transfer')&&d.transaction)d.transaction=normalizeTransaction_(d.transaction,payload);
+    if(action==='transactions.delete'&&d.transaction_id)d.id=d.transaction_id;
+    return result;
+  }
   function pendingKey_(action,payload){
     if(action.indexOf('auth.')===0)return '';
     var p=payload||{},identity=p;
@@ -61,9 +121,9 @@
     if(!key)return Promise.resolve(env_(false,null,'Aksi request wajib diisi.','VALIDATION_ERROR'));
     if(isSimulationMode())return Promise.resolve(simulate_(key,payload));
     var url=execUrl_();if(!isValidExecUrl_(url))return Promise.resolve(env_(false,null,'URL Google Apps Script Web App /exec tidak valid.','CONFIG_ERROR'));
-    var read=/\.(list|get)$/.test(key),pendingKey=read?'':pendingKey_(key,payload);
+    var wireAction=wireAction_(key),wirePayload=wirePayload_(key,payload);\n    var read=/\.(list|get)$/.test(key),pendingKey=read?'':pendingKey_(key,payload);
     var idem=read?null:(opts.idemKey||(pendingKey?(pendingWrites_[pendingKey]||(pendingWrites_[pendingKey]=uuid_())):uuid_()));
-    var requestBody=JSON.stringify({action:key,v:1,auth:getToken_(),idem:idem,payload:payload||{}});
+    var requestBody=JSON.stringify({action:wireAction,v:1,auth:getToken_(),idem:idem,payload:wirePayload});
     var readKey=key+'|'+JSON.stringify(payload||{})+'|'+String(getToken_()||'');
     var maxRetries=opts.maxRetries===undefined?(read?2:0):Math.max(0,Number(opts.maxRetries)||0);
     var attempts=0,mayRetry=read||Boolean(opts.idemKey),timeout=Number(opts.timeoutMs)||Number(config_().REQUEST_TIMEOUT_MS)||20000;
@@ -71,7 +131,7 @@
     var task=(async function(){
       while(true){try{
         var response=await fetchTimeout_(url,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},redirect:'follow',body:requestBody},timeout);
-        var result=parseResponse_(response,await response.text());
+        var result=adaptResponse_(key,parseResponse_(response,await response.text()),payload);
         if(result.status==='success'&&result.code==='OK'&&key==='auth.login'&&result.data&&result.data.token)setToken_(result.data.token,result.data.role,opts.persistInTab);
         if(result.code==='FORBIDDEN'&&key.indexOf('auth.')!==0)setToken_(null,null,false);
         if(result.status==='error'&&result.code==='LOCK_TIMEOUT'&&attempts<maxRetries&&mayRetry){attempts++;await retryDelay_(attempts);continue}
