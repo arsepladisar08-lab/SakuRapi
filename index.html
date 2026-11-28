@@ -209,7 +209,11 @@
         } while(state.reloadRequested);
       })();
       try {await state.loadPromise;}
-      finally {state.loading=false;state.loadPromise=null;}
+      finally {
+        state.loading=false;
+        state.loadPromise=null;
+        if(state.reloadRequested){state.reloadRequested=false;await loadData();}
+      }
     }
     function validEnvelope(res){return res&&res.status==='success'&&res.code==='OK'}
     async function submitTransaction(){if(state.saving)return;var form=$('transaction-form');if(!form.reportValidity())return;state.saving=true;var btn=$('btn-save-entry');setBusy(btn,true,'Menyimpan...');$('tx-error').textContent='';$('upload-status').textContent='Menyiapkan transaksi...';try{var payload={title:$('tx-title').value.trim(),category:$('tx-category').value,amount:Number($('tx-amount').value),type:$('tx-type').value,walletId:$('tx-wallet').value,date:new Date($('tx-date').value).toISOString(),note:$('tx-note').value.trim(),dataClassification:'CONFIDENTIAL'};if(!Number.isFinite(payload.amount)||payload.amount<=0)throw new Error('Nominal transaksi tidak valid.');var createRes=await GaslyClient.request('transactions.create',payload);if(!validEnvelope(createRes))throw new Error(createRes.message||'Transaksi gagal disimpan.');var created=createRes.data&&createRes.data.transaction;var uploadNonce=createRes.data&&createRes.data.uploadNonce;var file=$('tx-receipt').files[0];if(file){if(!created||!created.id)throw new Error('ID transaksi tidak diterima; bukti belum dapat diunggah.');state.recovery={file:file,entityId:created.id,uploadNonce:uploadNonce};var uploadRes=await GaslyImage.uploadPhoto({file:file,entity:'TRANSACTIONS',entityId:created.id,uploadNonce:uploadNonce,onStateChange:function(s,m){$('upload-status').textContent=m+' ('+s+')'}});if(!(uploadRes.status==='success'&&uploadRes.code==='OK')){$('btn-recovery-upload').classList.remove('hidden');toast('Transaksi tersimpan, bukti gagal diunggah. Gunakan RECOVERY.','warning');await loadData();return}state.recovery=null;$('btn-recovery-upload').classList.add('hidden')}
