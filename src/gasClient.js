@@ -63,7 +63,8 @@
     var url=execUrl_();if(!isValidExecUrl_(url))return Promise.resolve(env_(false,null,'URL Google Apps Script Web App /exec tidak valid.','CONFIG_ERROR'));
     var read=/\.(list|get)$/.test(key),pendingKey=read?'':pendingKey_(key,payload);
     var idem=read?null:(opts.idemKey||(pendingKey?(pendingWrites_[pendingKey]||(pendingWrites_[pendingKey]=uuid_())):uuid_()));
-    var requestBody=JSON.stringify({action:key,v:1,auth:getToken_(),idem:idem,payload:payload||{}});\n    var readKey=key+'|'+JSON.stringify(payload||{})+'|'+String(getToken_()||'');
+    var requestBody=JSON.stringify({action:key,v:1,auth:getToken_(),idem:idem,payload:payload||{}});
+    var readKey=key+'|'+JSON.stringify(payload||{})+'|'+String(getToken_()||'');
     var maxRetries=opts.maxRetries===undefined?(read?2:0):Math.max(0,Number(opts.maxRetries)||0);
     var attempts=0,mayRetry=read||Boolean(opts.idemKey),timeout=Number(opts.timeoutMs)||Number(config_().REQUEST_TIMEOUT_MS)||20000;
     if(read&&inFlightReads_[readKey]&&!opts.noDedupe)return inFlightReads_[readKey];
