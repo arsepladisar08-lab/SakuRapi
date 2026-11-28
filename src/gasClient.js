@@ -17,7 +17,7 @@
   function config_(){return global.GASLY_CONFIG||{}}
   function execUrl_(){return String(config_().EXEC_URL||'').trim()}
   function isValidExecUrl_(url){return /^https:\/\/script\.google\.com\/macros\/s\/[^/]+\/exec(?:\?.*)?$/.test(String(url||''))}
-  function isSimulationMode(){var u=execUrl_();return !isValidExecUrl_(u)}
+  function isSimulationMode(){return !execUrl_()}
   function iso_(daysAgo){var d=new Date();d.setDate(d.getDate()-daysAgo);d.setHours(12,0,0,0);return d.toISOString()}
   function seed_(){var rows=[
     ['TRX-001','Gaji bulanan','Pemasukan',8500000,'IN','WALLET-BCA',1],['TRX-002','Belanja mingguan','Makanan',425000,'OUT','WALLET-BCA',2],['TRX-003','Transportasi kantor','Transportasi',180000,'OUT','WALLET-GOPAY',3],['TRX-004','Freelance desain','Pemasukan',1750000,'IN','WALLET-BCA',4],['TRX-005','Tagihan internet','Tagihan',350000,'OUT','WALLET-BCA',5],['TRX-006','Makan siang','Makanan',85000,'OUT','WALLET-CASH',6],['TRX-007','Pindah ke tabungan','Transfer',1000000,'TRANSFER','WALLET-BCA',7],['TRX-008','Dana darurat','Tabungan',1000000,'IN','WALLET-INVEST',7],['TRX-009','Belanja kebutuhan','Belanja',620000,'OUT','WALLET-BCA',8],['TRX-010','Isi saldo GoPay','Transfer',300000,'TRANSFER','WALLET-CASH',9],['TRX-011','Saldo GoPay','Transfer',300000,'IN','WALLET-GOPAY',9],['TRX-012','Kopi dan camilan','Makanan',65000,'OUT','WALLET-CASH',10],['TRX-013','Konsultasi kesehatan','Kesehatan',250000,'OUT','WALLET-BCA',11],['TRX-014','Proyek sampingan','Freelance',900000,'IN','WALLET-BCA',12],['TRX-015','Langganan aplikasi','Tagihan',149000,'OUT','WALLET-BCA',13],['TRX-016','Nonton akhir pekan','Hiburan',125000,'OUT','WALLET-GOPAY',14]
@@ -63,10 +63,10 @@
     var url=execUrl_();if(!isValidExecUrl_(url))return Promise.resolve(env_(false,null,'URL Google Apps Script Web App /exec tidak valid.','CONFIG_ERROR'));
     var read=/\.(list|get)$/.test(key),pendingKey=read?'':pendingKey_(key,payload);
     var idem=read?null:(opts.idemKey||(pendingKey?(pendingWrites_[pendingKey]||(pendingWrites_[pendingKey]=uuid_())):uuid_()));
-    var requestBody=JSON.stringify({action:key,v:1,auth:getToken_(),idem:idem,payload:payload||{}});
+    var requestBody=JSON.stringify({action:key,v:1,auth:getToken_(),idem:idem,payload:payload||{}});\n    var readKey=key+'|'+JSON.stringify(payload||{})+'|'+String(getToken_()||'');
     var maxRetries=opts.maxRetries===undefined?(read?2:0):Math.max(0,Number(opts.maxRetries)||0);
     var attempts=0,mayRetry=read||Boolean(opts.idemKey),timeout=Number(opts.timeoutMs)||Number(config_().REQUEST_TIMEOUT_MS)||20000;
-    if(read&&inFlightReads_[key]&&!opts.noDedupe)return inFlightReads_[key];
+    if(read&&inFlightReads_[readKey]&&!opts.noDedupe)return inFlightReads_[readKey];
     var task=(async function(){
       while(true){try{
         var response=await fetchTimeout_(url,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},redirect:'follow',body:requestBody},timeout);
@@ -78,11 +78,11 @@
         return result
       }catch(err){
         if(attempts<maxRetries&&mayRetry&&(read||err.code==='LOCK_TIMEOUT')){attempts++;await retryDelay_(attempts);continue}
-        var message=err.name==='AbortError'?'Request GAS timeout. Status server belum dapat dipastikan; jangan kirim ulang operasi tulis tanpa idempotency key yang sama.':err.message||'Tidak dapat terhubung ke Google Apps Script.';
+        var message=err.name==='AbortError'?'Request GAS timeout. Status server belum dapat dipastikan; jangan kirim ulang operasi tulis tanpa idempotency key yang sama.':(err.httpStatus?'HTTP '+err.httpStatus+': ':'')+(err.message||'Tidak dapat terhubung ke Google Apps Script.');
         return env_(false,null,message,err.name==='AbortError'?'REQUEST_TIMEOUT':(err.code||'NETWORK_ERROR'))
       }}
     })();
-    if(read&&!opts.noDedupe){inFlightReads_[key]=task;task.finally(function(){if(inFlightReads_[key]===task)delete inFlightReads_[key]})}
+    if(read&&!opts.noDedupe){inFlightReads_[readKey]=task;task.finally(function(){if(inFlightReads_[readKey]===task)delete inFlightReads_[readKey]})}
     return task
   }
   global.GaslyClient={request:request,isSimulationMode:isSimulationMode,getSessionToken:getToken_,getSessionRole:function(){return memoryRole_},setSessionToken:setToken_,clearSession:function(){setToken_(null,null,false)},loginWithPassphrase:function(account,passphrase,persist){return request('auth.login',{account:account||'admin',passphrase:passphrase},{maxRetries:0,persistInTab:persist})},verifyStepUpPin:function(pin,targetAction){return request('auth.verifyPin',{pin:String(pin),targetAction:targetAction},{maxRetries:0})},logout:function(){return request('auth.logout',{}, {maxRetries:0})},generateUuidV4:uuid_};
