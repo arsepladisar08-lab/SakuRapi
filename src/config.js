@@ -2,7 +2,7 @@
 (function (global) {
   'use strict';
   window.GASLY_CONFIG = {
-  EXEC_URL: 'https://script.google.com/macros/s/AKfycbxw0YKa7R4mnRFBgsO2A0E2Nr5B-ncpC_RglTeLe-mYH0LqgLhtVEn4YJwttsj4-75Y4g/exec',
+    XEC_URL: 'https://script.google.com/macros/s/AKfycbxw0YKa7R4mnRFBgsO2A0E2Nr5B-ncpC_RglTeLe-mYH0LqgLhtVEn4YJwttsj4-75Y4g/exec',
     REQUEST_TIMEOUT_MS: 20000,
     ALLOW_SESSION_STORAGE: false,
     ENTITY_IS_PRIVATE: true,

@@ -6,8 +6,7 @@
   "scripts": {
     "dev:css": "npx tailwindcss -i ./src/input.css -o ./dist/styles.css --watch",
     "build:css": "npx tailwindcss -i ./src/input.css -o ./dist/styles.css --minify",
-    "preview": "npx serve .",
-    "test": "node --test"
+    "preview": "npx serve ."
   },
   "devDependencies": {
     "tailwindcss": "3.4.17",
