@@ -2,7 +2,7 @@
 (function (global) {
   'use strict';
   global.GASLY_CONFIG = Object.freeze({
-    EXEC_URL: '',
+    EXEC_URL: 'https://script.google.com/macros/s/AKfycbyyP8jj5Lt0D64sMMvBdPGZyvgJ2mz2mFn89rVs5X6dtmbXCxULxszBc9t07xA4Uw7_Yw/exec',
     REQUEST_TIMEOUT_MS: 20000,
     ALLOW_SESSION_STORAGE: false,
     ENTITY_IS_PRIVATE: true,
