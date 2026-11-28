@@ -4,8 +4,9 @@ on:
   push:
     branches:
       - SOWAN
-      - fix/gas-sync-reliability
   pull_request:
+    branches:
+      - SOWAN
 
 permissions:
   contents: read
