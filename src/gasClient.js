@@ -54,7 +54,7 @@
     var p=payload||{},identity=p;
     if(action==='transactions.delete')identity={id:p.id,expected_updated_at:p.expected_updated_at};
     if(action==='file.upload')identity={entity:p.entity,entityId:p.entityId,uploadNonce:p.uploadNonce,fileName:p.fileName,mimeType:p.mimeType};
-    return action+'|'+JSON.stringify(identity);
+    return action+'|'+String(getToken_()||'')+'|'+JSON.stringify(identity);
   }
   function request(action,payload,options){
     var opts=options||{},key=String(action||'');
