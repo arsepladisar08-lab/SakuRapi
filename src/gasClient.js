@@ -5,6 +5,7 @@
   var SESSION_KEY = 'SAKURAPI_SESSION';
   var simulationState_ = null;
   var inFlightReads_ = Object.create(null);
+  var pendingWrites_ = Object.create(null);
   var categories_ = ['Makanan','Transportasi','Tagihan','Belanja','Gaji','Freelance','Kesehatan','Hiburan','Lainnya'];
   var walletsSeed_ = [
     {id:'WALLET-CASH',name:'Tunai',type:'cash',balance:1250000,limit:3000000,color:'#0F766E'},
@@ -48,12 +49,20 @@
     if(!response.ok){var httpErr=new Error(res.message||('HTTP '+response.status));httpErr.code=res.code||'HTTP_ERROR';httpErr.httpStatus=response.status;httpErr.envelope=res;throw httpErr}
     return res
   }
+  function pendingKey_(action,payload){
+    if(action.indexOf('auth.')===0)return '';
+    var p=payload||{},identity=p;
+    if(action==='transactions.delete')identity={id:p.id,expected_updated_at:p.expected_updated_at};
+    if(action==='file.upload')identity={entity:p.entity,entityId:p.entityId,uploadNonce:p.uploadNonce,fileName:p.fileName,mimeType:p.mimeType};
+    return action+'|'+JSON.stringify(identity);
+  }
   function request(action,payload,options){
     var opts=options||{},key=String(action||'');
     if(!key)return Promise.resolve(env_(false,null,'Aksi request wajib diisi.','VALIDATION_ERROR'));
     if(isSimulationMode())return Promise.resolve(simulate_(key,payload));
     var url=execUrl_();if(!isValidExecUrl_(url))return Promise.resolve(env_(false,null,'URL Google Apps Script Web App /exec tidak valid.','CONFIG_ERROR'));
-    var read=/\.(list|get)$/.test(key),idem=read?null:(opts.idemKey||uuid_());
+    var read=/\.(list|get)$/.test(key),pendingKey=read?'':pendingKey_(key,payload);
+    var idem=read?null:(opts.idemKey||(pendingKey?(pendingWrites_[pendingKey]||(pendingWrites_[pendingKey]=uuid_())):uuid_()));
     var requestBody=JSON.stringify({action:key,v:1,auth:getToken_(),idem:idem,payload:payload||{}});
     var maxRetries=opts.maxRetries===undefined?(read?2:0):Math.max(0,Number(opts.maxRetries)||0);
     var attempts=0,mayRetry=read||Boolean(opts.idemKey),timeout=Number(opts.timeoutMs)||Number(config_().REQUEST_TIMEOUT_MS)||20000;
@@ -65,11 +74,12 @@
         if(result.status==='success'&&result.code==='OK'&&key==='auth.login'&&result.data&&result.data.token)setToken_(result.data.token,result.data.role,opts.persistInTab);
         if(result.code==='FORBIDDEN'&&key.indexOf('auth.')!==0)setToken_(null,null,false);
         if(result.status==='error'&&result.code==='LOCK_TIMEOUT'&&attempts<maxRetries&&mayRetry){attempts++;await retryDelay_(attempts);continue}
+        if(pendingKey&&result.code!=='LOCK_TIMEOUT')delete pendingWrites_[pendingKey];
         return result
       }catch(err){
         if(attempts<maxRetries&&mayRetry&&(read||err.code==='LOCK_TIMEOUT')){attempts++;await retryDelay_(attempts);continue}
         var message=err.name==='AbortError'?'Request GAS timeout. Status server belum dapat dipastikan; jangan kirim ulang operasi tulis tanpa idempotency key yang sama.':err.message||'Tidak dapat terhubung ke Google Apps Script.';
-        return env_(false,null,message,err.code||'NETWORK_ERROR')
+        return env_(false,null,message,err.name==='AbortError'?'REQUEST_TIMEOUT':(err.code||'NETWORK_ERROR'))
       }}
     })();
     if(read&&!opts.noDedupe){inFlightReads_[key]=task;task.finally(function(){if(inFlightReads_[key]===task)delete inFlightReads_[key]})}
