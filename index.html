@@ -139,7 +139,7 @@
   <script>
   (function(){'use strict';
     var $=function(id){return document.getElementById(id)};
-    var state={transactions:[],wallets:[],budgets:[],filter:'ALL',query:'',sort:'newest',loading:false,saving:false,pendingDelete:null,recovery:null,activeForm:'transaction',lastFocus:null};
+    var state={transactions:[],wallets:[],budgets:[],filter:'ALL',query:'',sort:'newest',loading:false,loadPromise:null,reloadRequested:false,saving:false,pendingDelete:null,recovery:null,activeForm:'transaction',lastFocus:null};
     var currency=new Intl.NumberFormat('id-ID',{style:'currency',currency:'IDR',maximumFractionDigits:0});
     function esc(v){return String(v===null||v===undefined?'':v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;')}
     function money(v){if(v===null||v===undefined||v===''||typeof v==='boolean')return'—';var n=Number(v);return Number.isFinite(n)?currency.format(n):'Data tidak valid'}
@@ -167,7 +167,50 @@
       $('transaction-content').innerHTML=desktop+mobile}
     function renderBudgets(){var active=state.transactions.filter(function(t){return t.status!=='ARCHIVED'&&t.type==='OUT'&&monthNow(t.date)});state.budgets.forEach(function(b){b.used=active.filter(function(t){return t.category===b.category}).reduce(function(a,t){return a+Number(t.amount||0)},0)});$('budget-grid').innerHTML=state.budgets.map(function(b){var pct=b.limit>0?b.used/b.limit*100:0;var tone=pct>=100?'var(--danger-solid)':pct>=80?'var(--warning-solid)':'var(--accent-solid)';return'<article class="surface p-4"><div class="flex items-center justify-between"><span class="text-sm font-semibold">'+esc(b.category)+'</span><span class="text-xs font-semibold tabular-nums" style="color:'+tone+'">'+pct.toFixed(0)+'%</span></div><div class="flex items-baseline justify-between mt-3"><strong class="tabular-nums">'+esc(money(b.used))+'</strong><span class="text-[11px] muted">dari '+esc(money(b.limit))+'</span></div><div class="progress mt-3"><span style="width:'+Math.min(100,pct)+'%;background:'+tone+'"></span></div><div class="text-[10px] muted mt-2">'+(pct>100?'Melebihi batas anggaran':pct>=80?'Mendekati batas anggaran':'Anggaran masih tersedia')+'</div></article>'}).join('')||'<div class="surface p-4 text-sm muted">Belum ada anggaran.</div>'}
     function renderAll(){renderKpis();renderWallets();renderTransactions();renderBudgets();$('last-updated').textContent='Diperbarui '+new Intl.DateTimeFormat('id-ID',{hour:'2-digit',minute:'2-digit'}).format(new Date())}
-    async function loadData(){if(state.loading)return;state.loading=true;$('sync-status').textContent='Memuat data';$('sync-status').className='status-pill soft-warning';try{var results=await Promise.all([GaslyClient.request('transactions.list',{}),GaslyClient.request('wallets.list',{}),GaslyClient.request('budgets.list',{})]);var failed=results.find(function(r){return r.status!=='success'||r.code!=='OK'});if(failed)throw new Error(failed.message||'Gagal memuat data.');state.transactions=(results[0].data&&results[0].data.transactions)||[];state.wallets=(results[1].data&&results[1].data.wallets)||[];state.budgets=(results[2].data&&results[2].data.budgets)||[];renderAll();$('sync-status').textContent='Data tersinkron';$('sync-status').className='status-pill soft-success';$('connection-label').textContent=GaslyClient.isSimulationMode()?'Preview Mode aktif':'Terhubung ke /exec';$('connection-detail').textContent=GaslyClient.isSimulationMode()?'Data simulasi tersimpan di memori':'Backend Apps Script';}catch(err){$('sync-status').textContent='Gagal sinkron';$('sync-status').className='status-pill soft-danger';$('transaction-content').innerHTML='<div class="empty-state"><iconify-icon icon="lucide:cloud-off" width="32" height="32" aria-hidden="true"></iconify-icon><h4 class="font-bold mt-2">Data belum dapat dimuat</h4><p class="muted text-xs mt-1">'+esc(err.message)+'</p><button class="btn btn-primary mt-4" id="btn-retry-load" type="button">Coba lagi</button></div>';toast(err.message,'error')}finally{state.loading=false}}
+    async function loadData(){
+      if(state.loadPromise){state.reloadRequested=true;return state.loadPromise}
+      state.loading=true;
+      $('sync-status').textContent='Memuat data';
+      $('sync-status').className='status-pill soft-warning';
+      state.loadPromise=(async function(){
+        do {
+          state.reloadRequested=false;
+          try {
+            var names=['Transaksi','Kantong','Anggaran'];
+            var results=await Promise.all([
+              GaslyClient.request('transactions.list',{}),
+              GaslyClient.request('wallets.list',{}),
+              GaslyClient.request('budgets.list',{})
+            ]);
+            var failedIndex=results.findIndex(function(r){return !validEnvelope(r)});
+            if(failedIndex!==-1)throw new Error(names[failedIndex]+': '+(results[failedIndex].message||'Gagal memuat data.'));
+            var transactions=results[0].data&&results[0].data.transactions;
+            var wallets=results[1].data&&results[1].data.wallets;
+            var budgets=results[2].data&&results[2].data.budgets;
+            if(!Array.isArray(transactions)||!Array.isArray(wallets)||!Array.isArray(budgets))throw new Error('Struktur data GAS tidak sesuai kontrak (transactions, wallets, budgets harus berupa array).');
+            state.transactions=transactions;
+            state.wallets=wallets;
+            state.budgets=budgets;
+            renderAll();
+            $('sync-status').textContent='Data tersinkron';
+            $('sync-status').className='status-pill soft-success';
+            $('connection-label').textContent=GaslyClient.isSimulationMode()?'Preview Mode aktif':'Terhubung ke /exec';
+            $('connection-detail').textContent=GaslyClient.isSimulationMode()?'Data simulasi tersimpan di memori':'Backend Apps Script · Sinkronisasi berhasil';
+          } catch(err) {
+            $('sync-status').textContent='Gagal sinkron';
+            $('sync-status').className='status-pill soft-danger';
+            $('connection-label').textContent='Koneksi backend bermasalah';
+            $('connection-detail').textContent='Menampilkan data terakhir yang berhasil dimuat bila tersedia';
+            if(!state.transactions.length&&!state.wallets.length&&!state.budgets.length){
+              $('transaction-content').innerHTML='<div class="empty-state"><iconify-icon icon="lucide:cloud-off" width="32" height="32" aria-hidden="true"></iconify-icon><h4 class="font-bold mt-2">Data belum dapat dimuat</h4><p class="muted text-xs mt-1">'+esc(err.message)+'</p><button class="btn btn-primary mt-4" id="btn-retry-load" type="button">Coba lagi</button></div>';
+            }
+            toast(err.message,'error');
+          }
+        } while(state.reloadRequested);
+      })();
+      try {await state.loadPromise;}
+      finally {state.loading=false;state.loadPromise=null;}
+    }
     function validEnvelope(res){return res&&res.status==='success'&&res.code==='OK'}
     async function submitTransaction(){if(state.saving)return;var form=$('transaction-form');if(!form.reportValidity())return;state.saving=true;var btn=$('btn-save-entry');setBusy(btn,true,'Menyimpan...');$('tx-error').textContent='';$('upload-status').textContent='Menyiapkan transaksi...';try{var payload={title:$('tx-title').value.trim(),category:$('tx-category').value,amount:Number($('tx-amount').value),type:$('tx-type').value,walletId:$('tx-wallet').value,date:new Date($('tx-date').value).toISOString(),note:$('tx-note').value.trim(),dataClassification:'CONFIDENTIAL'};if(!Number.isFinite(payload.amount)||payload.amount<=0)throw new Error('Nominal transaksi tidak valid.');var createRes=await GaslyClient.request('transactions.create',payload);if(!validEnvelope(createRes))throw new Error(createRes.message||'Transaksi gagal disimpan.');var created=createRes.data&&createRes.data.transaction;var uploadNonce=createRes.data&&createRes.data.uploadNonce;var file=$('tx-receipt').files[0];if(file){if(!created||!created.id)throw new Error('ID transaksi tidak diterima; bukti belum dapat diunggah.');state.recovery={file:file,entityId:created.id,uploadNonce:uploadNonce};var uploadRes=await GaslyImage.uploadPhoto({file:file,entity:'TRANSACTIONS',entityId:created.id,uploadNonce:uploadNonce,onStateChange:function(s,m){$('upload-status').textContent=m+' ('+s+')'}});if(!(uploadRes.status==='success'&&uploadRes.code==='OK')){$('btn-recovery-upload').classList.remove('hidden');toast('Transaksi tersimpan, bukti gagal diunggah. Gunakan RECOVERY.','warning');await loadData();return}state.recovery=null;$('btn-recovery-upload').classList.add('hidden')}
         form.reset();$('tx-date').value=new Date().toISOString().slice(0,16);$('upload-status').textContent='Bukti akan dikompres dan disimpan privat di Google Drive.';closeDrawer();toast('Transaksi berhasil dicatat.','success');await loadData();
