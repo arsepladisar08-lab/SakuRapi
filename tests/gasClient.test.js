@@ -176,3 +176,19 @@ test('read deduplication keeps different payloads separate', async () => {
   resolvers[1](response({ status: 'success', code: 'OK', data: { transactions: [] } }));
   await Promise.all([first, second]);
 });
+
+test('inline JavaScript in index.html parses without syntax errors', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  const scripts = [...html.matchAll(/<script\\b[^>]*>([\\s\\S]*?)<\\/script>/gi)]
+    .map(match => match[1])
+    .filter(script => script.trim());
+  assert.ok(scripts.length > 0, 'the app should contain its main inline script');
+  scripts.forEach((script, index) => {
+    new vm.Script(script, { filename: 'index-inline-' + index + '.js' });
+  });
+});
+
+test('image uploader module parses without syntax errors', () => {
+  const uploader = fs.readFileSync(path.join(__dirname, '..', 'src', 'imageUploader.js'), 'utf8');
+  new vm.Script(uploader, { filename: 'src/imageUploader.js' });
+});
